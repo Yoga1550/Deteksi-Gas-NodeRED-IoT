@@ -1,0 +1,405 @@
+[
+  {
+    "id": "p2_gas_flow",
+    "type": "tab",
+    "label": "02 - Deteksi Gas",
+    "disabled": false,
+    "info": "Deteksi Kebocoran Gas MQ-2 + Katup Servo + Node-RED Dashboard"
+  },
+  {
+    "id": "p2_gas_broker",
+    "type": "mqtt-broker",
+    "name": "HiveMQ Public (Deteksi Gas)",
+    "broker": "broker.hivemq.com",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closeRetain": "false",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willRetain": "false",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  },
+  {
+    "id": "p2_gas_uitab",
+    "type": "ui_tab",
+    "name": "Deteksi Gas",
+    "icon": "fa-fire",
+    "order": 2,
+    "disabled": false,
+    "hidden": false
+  },
+  {
+    "id": "p2_gas_grp_mon",
+    "type": "ui_group",
+    "name": "Monitoring Kadar Gas (MQ-2)",
+    "tab": "p2_gas_uitab",
+    "order": 1,
+    "disp": true,
+    "width": "6",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "p2_gas_grp_ctrl",
+    "type": "ui_group",
+    "name": "Status & Kontrol Katup Gas",
+    "tab": "p2_gas_uitab",
+    "order": 2,
+    "disp": true,
+    "width": "6",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "p2_gas_mqtt_tel",
+    "type": "mqtt in",
+    "z": "p2_gas_flow",
+    "name": "Sub: gas/telemetry",
+    "topic": "deteksigas/yoga1550/gas/telemetry",
+    "qos": "0",
+    "datatype": "auto-detect",
+    "broker": "p2_gas_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 150,
+    "y": 140,
+    "wires": [
+      [
+        "p2_gas_fn_parse"
+      ]
+    ]
+  },
+  {
+    "id": "p2_gas_fn_parse",
+    "type": "function",
+    "z": "p2_gas_flow",
+    "name": "Parse Telemetri & Proteksi",
+    "func": "let data = msg.payload;\nif (typeof data === 'string') {\n    try { data = JSON.parse(data); } catch (e) { return [null, null, null, null, null, null]; }\n}\nconst ppm = Number(data.ppm || 0);\nconst threshold = Number(data.threshold || 400);\nconst status = String(data.status || 'AMAN').toUpperCase();\nconst valve = String(data.valve || 'OPEN').toUpperCase();\nconst alarm = Boolean(data.alarm);\n\nlet statusColor = '#2e7d32';\nlet statusText = 'AMAN';\nif (status === 'BAHAYA') {\n    statusColor = '#d50000';\n    statusText = 'BAHAYA!';\n} else if (status === 'WASPADA') {\n    statusColor = '#f57c00';\n    statusText = 'WASPADA';\n}\n\nconst valveColor = valve === 'OPEN' ? '#1565c0' : '#455a64';\nconst valveLabel = valve === 'OPEN' ? 'TERBUKA (OPEN)' : 'TERTUTUP (CLOSED)';\n\nconst badgeHtml = `\n<div style=\"display:flex;gap:10px;flex-wrap:wrap;\">\n  <div style=\"flex:1;min-width:130px;padding:12px;border-radius:8px;background:${statusColor};color:#fff;text-align:center;\">\n    <div style=\"font-size:11px;opacity:0.85;\">STATUS GAS</div>\n    <div style=\"font-size:20px;font-weight:bold;\">${statusText}</div>\n    <div style=\"font-size:12px;\">Threshold: ${threshold} ppm</div>\n  </div>\n  <div style=\"flex:1;min-width:130px;padding:12px;border-radius:8px;background:${valveColor};color:#fff;text-align:center;\">\n    <div style=\"font-size:11px;opacity:0.85;\">KATUP GAS</div>\n    <div style=\"font-size:17px;font-weight:bold;margin-top:4px;\">${valveLabel}</div>\n    <div style=\"font-size:12px;\">Alarm: ${alarm ? 'AKTIF' : 'OFF'}</div>\n  </div>\n</div>`;\n\n// Hanya sinkronkan slider jika threshold berubah agar tidak mengganggu saat user menggeser slider\nlet sliderSync = null;\nif (flow.get('lastReportedThreshold') !== threshold) {\n    flow.set('lastReportedThreshold', threshold);\n    sliderSync = { payload: threshold };\n}\n\n// Backup fail-safe dari sisi Node-RED: kirim CLOSE jika gas >= threshold namun katup masih OPEN\nlet autoCloseCmd = null;\nif (ppm >= threshold && valve === 'OPEN') {\n    autoCloseCmd = { payload: 'CLOSE', topic: 'deteksigas/yoga1550/gas/cmd/valve' };\n}\n\nreturn [\n    { payload: ppm },\n    { payload: ppm, topic: 'Kadar Gas (ppm)' },\n    { payload: badgeHtml },\n    sliderSync,\n    { payload: data.event || '-' },\n    autoCloseCmd\n];",
+    "outputs": 6,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 140,
+    "wires": [
+      [
+        "p2_gas_ui_gauge"
+      ],
+      [
+        "p2_gas_ui_chart"
+      ],
+      [
+        "p2_gas_ui_status"
+      ],
+      [
+        "p2_gas_ui_slider"
+      ],
+      [
+        "p2_gas_ui_event"
+      ],
+      [
+        "p2_gas_mqtt_valve"
+      ]
+    ]
+  },
+  {
+    "id": "p2_gas_ui_gauge",
+    "type": "ui_gauge",
+    "z": "p2_gas_flow",
+    "name": "Gauge Kadar Gas",
+    "group": "p2_gas_grp_mon",
+    "order": 1,
+    "width": "6",
+    "height": "4",
+    "gtype": "gage",
+    "title": "Kadar Gas MQ-2",
+    "label": "ppm",
+    "format": "{{value}}",
+    "min": 0,
+    "max": "1000",
+    "colors": [
+      "#00b500",
+      "#e6e600",
+      "#ca3838"
+    ],
+    "seg1": "280",
+    "seg2": "400",
+    "diff": false,
+    "className": "",
+    "x": 700,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "p2_gas_ui_chart",
+    "type": "ui_chart",
+    "z": "p2_gas_flow",
+    "name": "Chart Kadar Gas",
+    "group": "p2_gas_grp_mon",
+    "order": 2,
+    "width": "6",
+    "height": "4",
+    "label": "Grafik Kadar Gas (ppm)",
+    "chartType": "line",
+    "legend": "false",
+    "xformat": "HH:mm:ss",
+    "interpolate": "linear",
+    "nodata": "Menunggu data sensor MQ-2...",
+    "dot": false,
+    "ymin": "0",
+    "ymax": "1000",
+    "removeOlder": 1,
+    "removeOlderPoints": "60",
+    "removeOlderUnit": "3600",
+    "cutout": 0,
+    "useOneColor": false,
+    "useUTC": false,
+    "colors": [
+      "#e53935",
+      "#aec7e8",
+      "#ff7f0e",
+      "#2ca02c",
+      "#98df8a",
+      "#d62728",
+      "#ff9896",
+      "#9467bd",
+      "#c5b0d5"
+    ],
+    "outputs": 1,
+    "useDifferentColor": false,
+    "className": "",
+    "x": 700,
+    "y": 90,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "p2_gas_ui_status",
+    "type": "ui_template",
+    "z": "p2_gas_flow",
+    "group": "p2_gas_grp_ctrl",
+    "order": 1,
+    "width": "6",
+    "height": "2",
+    "format": "<div ng-bind-html=\"msg.payload\"></div>",
+    "storeOutMessages": true,
+    "fwdInMessages": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 700,
+    "y": 140,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "p2_gas_ui_event",
+    "type": "ui_text",
+    "z": "p2_gas_flow",
+    "group": "p2_gas_grp_ctrl",
+    "order": 6,
+    "width": "6",
+    "height": "2",
+    "name": "Info Kejadian Terakhir",
+    "label": "Status / Kejadian",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "className": "",
+    "style": false,
+    "font": "",
+    "fontSize": 14,
+    "color": "#000000",
+    "x": 710,
+    "y": 190,
+    "wires": []
+  },
+  {
+    "id": "p2_gas_ui_slider",
+    "type": "ui_slider",
+    "z": "p2_gas_flow",
+    "name": "Slider Threshold Gas",
+    "label": "Threshold Bahaya ({{value}} ppm)",
+    "tooltip": "Katup akan menutup otomatis jika kadar gas >= threshold",
+    "group": "p2_gas_grp_ctrl",
+    "order": 2,
+    "width": "6",
+    "height": "1",
+    "passthru": false,
+    "outs": "end",
+    "topic": "deteksigas/yoga1550/gas/cmd/threshold",
+    "topicType": "str",
+    "min": "100",
+    "max": "900",
+    "step": "10",
+    "className": "",
+    "x": 160,
+    "y": 310,
+    "wires": [
+      [
+        "p2_gas_mqtt_threshold"
+      ]
+    ]
+  },
+  {
+    "id": "p2_gas_mqtt_threshold",
+    "type": "mqtt out",
+    "z": "p2_gas_flow",
+    "name": "Pub: gas/cmd/threshold",
+    "topic": "deteksigas/yoga1550/gas/cmd/threshold",
+    "qos": "0",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "p2_gas_broker",
+    "x": 450,
+    "y": 310,
+    "wires": []
+  },
+  {
+    "id": "p2_gas_btn_open",
+    "type": "ui_button",
+    "z": "p2_gas_flow",
+    "name": "Buka Katup",
+    "group": "p2_gas_grp_ctrl",
+    "order": 3,
+    "width": "3",
+    "height": "1",
+    "passthru": false,
+    "label": "Buka Katup",
+    "tooltip": "Buka katup gas (hanya saat kadar gas aman)",
+    "color": "#ffffff",
+    "bgcolor": "#2e7d32",
+    "className": "",
+    "icon": "fa-play",
+    "payload": "OPEN",
+    "payloadType": "str",
+    "topic": "deteksigas/yoga1550/gas/cmd/valve",
+    "topicType": "str",
+    "x": 140,
+    "y": 390,
+    "wires": [
+      [
+        "p2_gas_mqtt_valve"
+      ]
+    ]
+  },
+  {
+    "id": "p2_gas_btn_close",
+    "type": "ui_button",
+    "z": "p2_gas_flow",
+    "name": "Tutup Katup",
+    "group": "p2_gas_grp_ctrl",
+    "order": 4,
+    "width": "3",
+    "height": "1",
+    "passthru": false,
+    "label": "Tutup Katup",
+    "tooltip": "Tutup katup gas secara manual",
+    "color": "#ffffff",
+    "bgcolor": "#c62828",
+    "className": "",
+    "icon": "fa-stop",
+    "payload": "CLOSE",
+    "payloadType": "str",
+    "topic": "deteksigas/yoga1550/gas/cmd/valve",
+    "topicType": "str",
+    "x": 140,
+    "y": 440,
+    "wires": [
+      [
+        "p2_gas_mqtt_valve"
+      ]
+    ]
+  },
+  {
+    "id": "p2_gas_mqtt_valve",
+    "type": "mqtt out",
+    "z": "p2_gas_flow",
+    "name": "Pub: gas/cmd/valve",
+    "topic": "deteksigas/yoga1550/gas/cmd/valve",
+    "qos": "0",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "p2_gas_broker",
+    "x": 700,
+    "y": 415,
+    "wires": []
+  },
+  {
+    "id": "p2_gas_btn_reset",
+    "type": "ui_button",
+    "z": "p2_gas_flow",
+    "name": "Reset Alarm",
+    "group": "p2_gas_grp_ctrl",
+    "order": 5,
+    "width": "6",
+    "height": "1",
+    "passthru": false,
+    "label": "Reset Alarm",
+    "tooltip": "Matikan alarm setelah gas kembali aman",
+    "color": "#ffffff",
+    "bgcolor": "#1565c0",
+    "className": "",
+    "icon": "fa-refresh",
+    "payload": "RESET",
+    "payloadType": "str",
+    "topic": "deteksigas/yoga1550/gas/cmd/reset",
+    "topicType": "str",
+    "x": 140,
+    "y": 510,
+    "wires": [
+      [
+        "p2_gas_mqtt_reset"
+      ]
+    ]
+  },
+  {
+    "id": "p2_gas_mqtt_reset",
+    "type": "mqtt out",
+    "z": "p2_gas_flow",
+    "name": "Pub: gas/cmd/reset",
+    "topic": "deteksigas/yoga1550/gas/cmd/reset",
+    "qos": "0",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "p2_gas_broker",
+    "x": 440,
+    "y": 510,
+    "wires": []
+  }
+]
